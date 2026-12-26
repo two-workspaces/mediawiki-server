@@ -125,14 +125,14 @@ done
 rm -f /etc/mediawiki/extra.php
 if [ -n "${EXTRA_LOCAL_SETTINGS:-}" ]; then
 	extra=${EXTRA_LOCAL_SETTINGS#"<?php"}
-	printf '<?php\n%s\n' "$extra" >/etc/mediawiki/extra.php
+	printf '<?php %s\n' "$extra" >/etc/mediawiki/extra.php
 	chown root:www-data /etc/mediawiki/extra.php
 	chmod 0640 /etc/mediawiki/extra.php
 	fix="Correct the variable <b>EXTRA_LOCAL_SETTINGS</b>, or empty it, and redeploy."
 	if ! out=$(php -l /etc/mediawiki/extra.php 2>&1); then
 		notice "EXTRA_LOCAL_SETTINGS has a mistake" "PHP can't read it: <code>$(esc "$(printf '%s' "$out" | grep -m1 -i 'error')")</code>. $fix"
 	fi
-	if ! out=$(mw version) || [[ $out != *"$MEDIAWIKI_VERSION"* ]]; then
+	if ! out=$(mw getConfiguration --settings wgVersion --format json) || [[ $out != *"$MEDIAWIKI_VERSION"* ]]; then
 		notice "MediaWiki refuses EXTRA_LOCAL_SETTINGS" "It stopped with: <code>$(esc "$(printf '%s' "$out" | grep -v '^$' | head -n 3)")</code>. $fix"
 	fi
 fi

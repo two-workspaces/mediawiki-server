@@ -27,7 +27,7 @@ RUN set -eux; \
 	cd /var/www/html; \
 	for f in /usr/local/share/railway/*.php LocalSettings.php health.php; do php -l "$f"; done; \
 	bash -n /usr/local/bin/railway-entrypoint; \
-	for s in installPreConfigured createAndPromote update runJobs rebuildLocalisationCache invalidateUserSessions; do test -f "maintenance/$s.php"; done; \
+	for s in installPreConfigured createAndPromote update runJobs rebuildLocalisationCache invalidateUserSessions getConfiguration; do test -f "maintenance/$s.php"; done; \
 	install -d -o www-data -g www-data cache cache/l10n; \
 	SECRET_KEY=build DATABASE_HOST=none DATABASE_NAME=none DATABASE_USER=none setpriv --reuid=www-data --regid=www-data --init-groups php maintenance/run.php rebuildLocalisationCache --lang en; \
 	ls -la cache cache/l10n; \
