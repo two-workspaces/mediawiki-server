@@ -198,8 +198,10 @@ else
 			notice "This MediaWiki is older than its database" "The database was last used by version $(esc "$old") and this image is $MEDIAWIKI_VERSION. Deploy an image of version $(esc "$old") or newer."
 		fi
 		[ -n "$page" ] || placeholder "Updating the database" "This page reloads itself.$reload"
+		# The release ships some libraries newer than its own list says, and update.php would
+		# stop over that.
 		log "updating the database for MediaWiki $MEDIAWIKI_VERSION and its extensions"
-		if ! out=$(mw update --quick); then
+		if ! out=$(mw update --quick --skip-external-dependencies); then
 			printf '%s\n' "$out" | tail -n 30
 			notice "The database could not be updated" "<code>$(esc "$(printf '%s' "$out" | grep -v '^$' | tail -n 4)")</code> Go back to the image or settings you had before, or fix the cause and redeploy."
 		fi

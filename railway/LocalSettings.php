@@ -88,7 +88,7 @@ if ($wgEnableEmail) {
 }
 
 // Problems go to the deploy log.
-foreach (['exception', 'error', 'fatal', 'DBConnection', 'DBQuery'] as $channel) {
+foreach (['exception', 'fatal', 'DBConnection', 'DBQuery'] as $channel) {
     $wgDebugLogGroups[$channel] = 'php://stderr';
 }
 
