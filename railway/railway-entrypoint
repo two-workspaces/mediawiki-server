@@ -72,8 +72,8 @@ fi
 export WIKI_URL
 
 export WIKI_NAME=${WIKI_NAME:-Team Wiki} WIKI_LANGUAGE=${WIKI_LANGUAGE:-en} PUBLIC_READ=${PUBLIC_READ:-false}
-if [ "${#WIKI_NAME}" -gt 100 ] || [[ $WIKI_NAME == *[$'\n\r\t<>']* ]]; then
-	notice "Fix WIKI_NAME" "The service variable <b>WIKI_NAME</b> can have up to 100 characters, on one line, without <code>&lt;</code> and <code>&gt;</code>. Change it and redeploy."
+if [ "${#WIKI_NAME}" -gt 100 ] || [[ $WIKI_NAME == *[$'\n\r\t<>"']* ]]; then
+	notice "Fix WIKI_NAME" "The service variable <b>WIKI_NAME</b> can have up to 100 characters, on one line, without <code>&lt;</code>, <code>&gt;</code> and double quotes. Change it and redeploy."
 fi
 if ! [[ $WIKI_LANGUAGE =~ ^[a-z][a-z-]{1,20}$ ]] || [ ! -f "$app/languages/i18n/$WIKI_LANGUAGE.json" ]; then
 	notice "Fix WIKI_LANGUAGE" "The service variable <b>WIKI_LANGUAGE</b> (<code>$(esc "$WIKI_LANGUAGE")</code>) is not a language code MediaWiki knows. Use one such as <code>en</code>, <code>de</code>, <code>fr</code>, <code>pt-br</code> or <code>zh-hans</code> and redeploy."
