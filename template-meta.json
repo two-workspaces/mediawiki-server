@@ -4,5 +4,6 @@
   "description": "Wiki software for teams and communities, private until you open it",
   "category": "CMS",
   "image": "https://raw.githubusercontent.com/two-workspaces/mediawiki-server/main/icon.svg",
-  "id": "517b80cf-bec9-4f19-a8f7-97d89fc7b897"
+  "id": "517b80cf-bec9-4f19-a8f7-97d89fc7b897",
+  "published": true
 }
