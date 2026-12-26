@@ -6,7 +6,7 @@
       "name": "MediaWiki",
       "build": {},
       "source": {
-        "image": "ghcr.io/two-workspaces/mediawiki-server:9832edd"
+        "image": "ghcr.io/two-workspaces/mediawiki-server:f2374c4"
       },
       "deploy": {
         "startCommand": null,

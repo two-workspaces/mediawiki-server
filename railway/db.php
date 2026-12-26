@@ -5,6 +5,7 @@
 //   clear -> drops the tables of an install that was cut off before it finished
 //   jobs  -> prints how many jobs wait in the queue
 $fail = function (string $m, int $code = 1): never { echo $m, "\n"; exit($code); };
+error_reporting(0); // failures arrive as exceptions
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
     $db = mysqli_init();
