@@ -1,0 +1,274 @@
+#!/bin/bash
+# Start script for MediaWiki on Railway: prepares the volume, checks the variables and the
+# database, installs or upgrades MediaWiki before anyone can reach it, then serves. Anything
+# that would crash-loop shows a page saying what to fix, and the deploy stays up.
+set -uo pipefail
+log() { echo "railway: $*"; }
+esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+as_www() { setpriv --reuid=www-data --regid=www-data --init-groups env HOME=/tmp "$@"; }
+mw() { as_www php $app/maintenance/run.php "$@" 2>&1; }
+db() { as_www php /usr/local/share/railway/db.php "$@" 2>&1; }
+
+app=/var/www/html
+data=/data
+page=
+placeholder() { stop_page; NOTICE_PENDING=1 railway-notice "$@" & page=$!; }
+stop_page() {
+	[ -n "$page" ] || return 0
+	kill "$page" 2>/dev/null
+	wait "$page" 2>/dev/null
+	page=
+	sleep 0.5 # the port must be free before anything else binds it
+}
+notice() { stop_page; exec railway-notice "$@"; }
+reload='<script>setTimeout(()=>location.reload(),10000)</script>'
+
+rm -rf /run/railway
+mkdir -p /run/railway /etc/mediawiki
+# Railway flattens the image layers, which can bring back files a later layer deleted: the
+# mpm_event links of the PHP image ("AH00534: More than one MPM loaded") and the web installer.
+rm -rf /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* $app/mw-config
+
+case "${PORT:-}" in '' | *[!0-9]*) export PORT=80 ;; esac
+sed -i "s/^Listen 80$/Listen $PORT/" /etc/apache2/ports.conf
+sed -i "s/<VirtualHost \*:80>/<VirtualHost *:$PORT>/" /etc/apache2/sites-available/000-default.conf
+
+# Memory this service may use, in MB. A Railway replica that runs as a VM has no cgroup limit
+# on some boots and starts with about half its limit as RAM, so anything small counts as 0.5 GB.
+limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
+if [[ $limit =~ ^[0-9]+$ ]] && [ "$limit" -lt $((1 << 40)) ]; then
+	mem=$((limit / 1048576))
+else
+	mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+	[ "$mem" -ge 900 ] || mem=476
+fi
+if [ "$mem" -lt 400 ]; then
+	notice "MediaWiki needs at least 0.5 GB of memory" "This service may use $mem MB. Raise its memory limit under <b>Settings</b> and redeploy."
+fi
+
+if ! awk -v d="$data" '$2 == d { found = 1 } END { exit !found }' /proc/self/mounts; then
+	notice "Attach a volume at $data" "MediaWiki keeps uploaded files in <code>$data</code>, and this service has no volume there. Attach one with the mount path <code>$data</code> and redeploy."
+fi
+
+for v in DATABASE_HOST DATABASE_NAME DATABASE_USER DATABASE_PASSWORD; do
+	if [ -z "${!v:-}" ]; then
+		notice "Set $v" "The service variable <b>$v</b> is empty. The template takes it from the MariaDB service, for example <code>\${{MariaDB.MARIADB_PASSWORD}}</code>. Set it back and redeploy."
+	fi
+done
+if [ "$(printf '%s' "${SECRET_KEY:-}" | wc -c)" -lt 32 ]; then
+	notice "Set SECRET_KEY" "The service variable <b>SECRET_KEY</b> is empty or shorter than 32 characters. It protects sign-ins and encrypts two-factor secrets. Use the value the template generated: a new one signs everyone out and breaks two-factor sign-in."
+fi
+
+# The address the wiki puts into links and redirects.
+WIKI_URL=${WIKI_URL:-}
+WIKI_URL=${WIKI_URL%/}
+case "$WIKI_URL" in '' | http: | https: | http:/ | https:/)
+	[ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ] || notice "Give this service a public domain" "MediaWiki has to know its own address. Generate a domain under <b>Settings → Networking</b>, or set <b>WIKI_URL</b> to an address such as <code>https://wiki.example.com</code>, and redeploy."
+	WIKI_URL=https://$RAILWAY_PUBLIC_DOMAIN ;;
+esac
+if ! [[ $WIKI_URL =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]]; then
+	notice "Fix WIKI_URL" "The service variable <b>WIKI_URL</b> (<code>$(esc "$WIKI_URL")</code>) must be a plain address such as <code>https://wiki.example.com</code>, without a path. Change it and redeploy."
+fi
+export WIKI_URL
+
+export WIKI_NAME=${WIKI_NAME:-Team Wiki} WIKI_LANGUAGE=${WIKI_LANGUAGE:-en} PUBLIC_READ=${PUBLIC_READ:-false}
+if [ "${#WIKI_NAME}" -gt 100 ] || [[ $WIKI_NAME == *[$'\n\r\t<>']* ]]; then
+	notice "Fix WIKI_NAME" "The service variable <b>WIKI_NAME</b> can have up to 100 characters, on one line, without <code>&lt;</code> and <code>&gt;</code>. Change it and redeploy."
+fi
+if ! [[ $WIKI_LANGUAGE =~ ^[a-z][a-z-]{1,20}$ ]] || [ ! -f "$app/languages/i18n/$WIKI_LANGUAGE.json" ]; then
+	notice "Fix WIKI_LANGUAGE" "The service variable <b>WIKI_LANGUAGE</b> (<code>$(esc "$WIKI_LANGUAGE")</code>) is not a language code MediaWiki knows. Use one such as <code>en</code>, <code>de</code>, <code>fr</code>, <code>pt-br</code> or <code>zh-hans</code> and redeploy."
+fi
+case "${PUBLIC_READ,,}" in true | false) ;; *)
+	notice "Fix PUBLIC_READ" "The service variable <b>PUBLIC_READ</b> must be <code>true</code> (anyone can read the wiki) or <code>false</code> (only people with an account can). Change it and redeploy." ;;
+esac
+
+ADMIN_USERNAME=${ADMIN_USERNAME:-Admin} ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+if ! [[ $ADMIN_USERNAME =~ ^[A-Za-z][A-Za-z0-9._\ -]{0,48}[A-Za-z0-9]$ ]]; then
+	notice "Fix ADMIN_USERNAME" "The service variable <b>ADMIN_USERNAME</b> needs 2 to 50 letters, digits, spaces, dots, dashes or underscores, starting with a letter. Change it and redeploy."
+fi
+ADMIN_USERNAME=${ADMIN_USERNAME^} # MediaWiki writes names with a capital
+ADMIN_USERNAME=${ADMIN_USERNAME//_/ }
+bytes=$(printf '%s' "$ADMIN_PASSWORD" | wc -c)
+if [ "$bytes" -lt 12 ] || [ "$bytes" -gt 200 ]; then
+	notice "Set ADMIN_PASSWORD" "The service variable <b>ADMIN_PASSWORD</b> must be 12 to 200 characters long. It is the password of the administrator <code>$(esc "$ADMIN_USERNAME")</code>. Set a long one and redeploy."
+fi
+
+if [ -n "${SMTP_HOST:-}" ]; then
+	from=${SMTP_FROM:-${SMTP_USER:-}}
+	if ! [[ $from =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+		notice "Set SMTP_FROM" "The service variable <b>SMTP_HOST</b> is set, so MediaWiki also needs the address its email comes from in <b>SMTP_FROM</b>, such as <code>wiki@example.com</code>. Set it and redeploy, or empty SMTP_HOST to go without email."
+	fi
+	if ! [[ ${SMTP_PORT:-587} =~ ^[0-9]{1,5}$ ]]; then
+		notice "Fix SMTP_PORT" "The service variable <b>SMTP_PORT</b> must be a number such as <code>587</code> or <code>465</code>. Change it and redeploy."
+	fi
+fi
+
+# Uploads belong to the web server. Extensions are code, so only root may write them.
+mkdir -p $data/images $data/railway $data/extensions $data/skins
+chown www-data:www-data $data/images $data/railway
+chown root:root $data $data/extensions $data/skins
+chmod 0755 $data $data/images $data/extensions $data/skins
+chmod 0700 $data/railway
+for kind in extensions skins; do
+	for d in "$data/$kind"/*/; do
+		name=$(basename "$d")
+		[ -f "$d/${kind%s}.json" ] || continue
+		if [ -L "$app/$kind/$name" ] || [ ! -e "$app/$kind/$name" ]; then
+			ln -sfn "$data/$kind/$name" "$app/$kind/$name"
+			log "found $kind/$name on the volume; EXTRA_LOCAL_SETTINGS decides whether it is loaded"
+		else
+			log "$kind/$name on the volume is ignored: MediaWiki comes with its own"
+		fi
+	done
+done
+
+rm -f /etc/mediawiki/extra.php
+if [ -n "${EXTRA_LOCAL_SETTINGS:-}" ]; then
+	extra=${EXTRA_LOCAL_SETTINGS#"<?php"}
+	printf '<?php\n%s\n' "$extra" >/etc/mediawiki/extra.php
+	chown root:www-data /etc/mediawiki/extra.php
+	chmod 0640 /etc/mediawiki/extra.php
+	fix="Correct the variable <b>EXTRA_LOCAL_SETTINGS</b>, or empty it, and redeploy."
+	if ! out=$(php -l /etc/mediawiki/extra.php 2>&1); then
+		notice "EXTRA_LOCAL_SETTINGS has a mistake" "PHP can't read it: <code>$(esc "$(printf '%s' "$out" | grep -m1 -i 'error')")</code>. $fix"
+	fi
+	if ! out=$(mw version) || [[ $out != *"$MEDIAWIKI_VERSION"* ]]; then
+		notice "MediaWiki refuses EXTRA_LOCAL_SETTINGS" "It stopped with: <code>$(esc "$(printf '%s' "$out" | grep -v '^$' | head -n 3)")</code>. $fix"
+	fi
+fi
+unset EXTRA_LOCAL_SETTINGS
+
+# On a first deploy MariaDB may still be starting. Credentials the server refuses get a page
+# that stays until the variables are fixed.
+i=0
+waiting="MariaDB at <code>$(esc "$DATABASE_HOST")</code> doesn't answer yet. On a first deploy this takes a minute. If it lasts, check that the MariaDB service is running and that <b>DATABASE_HOST</b> is its private address. MediaWiki starts by itself once MariaDB answers.$reload"
+while :; do
+	state=$(db check)
+	rc=$?
+	[ $rc = 0 ] && break
+	if [ $rc = 2 ]; then
+		notice "The database refused the sign-in" "MariaDB at <code>$(esc "$DATABASE_HOST")</code> answered: <code>$(esc "$state")</code>. Check <b>DATABASE_USER</b>, <b>DATABASE_PASSWORD</b> and <b>DATABASE_NAME</b> against the MariaDB service's variables, then redeploy. If this is a new deploy and MariaDB was restarted during its first minute, its volume holds an unfinished database: wipe that volume and redeploy MariaDB."
+	fi
+	[ $((i % 12)) = 0 ] && log "waiting for the database at $DATABASE_HOST: $state"
+	[ $i = 2 ] && placeholder "Waiting for the database" "$waiting"
+	# Railway shows only a deploy that passes its health check, so before the check gives up
+	# the page starts passing it: otherwise nobody would ever see what is wrong.
+	if [ $SECONDS -gt "${DATABASE_WAIT_SECONDS:-420}" ] && [ -e /tmp/railway-notice/pending ]; then
+		stop_page
+		railway-notice "Waiting for the database" "$waiting" &
+		page=$!
+	fi
+	i=$((i + 1))
+	sleep 5
+done
+
+if [ "$state" = partial ]; then
+	log "the last install was cut off: starting it over"
+	if ! out=$(db clear); then
+		notice "The database isn't ready for MediaWiki" "$(esc "$out")"
+	fi
+	state=empty
+fi
+
+# What the database was last updated for: the version, and everything that can add tables.
+extras=$(cat /etc/mediawiki/extra.php $data/extensions/*/extension.json $data/skins/*/skin.json 2>/dev/null | sha256sum | cut -c1-16)
+want="$MEDIAWIKI_VERSION $extras"
+have=$(cat $data/railway/updated 2>/dev/null)
+applied=$data/railway/admin-password
+remember_password() {
+	PASSWORD=$ADMIN_PASSWORD as_www php -r '$f=$argv[1];file_put_contents("$f.new",password_hash(hash("sha256",getenv("PASSWORD")),PASSWORD_DEFAULT));chmod("$f.new",0600);rename("$f.new",$f);' "$applied"
+}
+
+if [ "$state" = empty ]; then
+	[ -n "$page" ] || placeholder "Installing MediaWiki" "This takes about a minute. This page reloads itself.$reload"
+	log "first start: installing MediaWiki"
+	if ! out=$(mw installPreConfigured); then
+		notice "MediaWiki could not be installed" "<code>$(esc "$(printf '%s' "$out" | tail -n 6)")</code> Fix the cause and redeploy: the install starts over."
+	fi
+	if ! out=$(mw createAndPromote --sysop --bureaucrat --interface-admin "$ADMIN_USERNAME" "$ADMIN_PASSWORD"); then
+		notice "The administrator could not be created" "MediaWiki answered: <code>$(esc "$(printf '%s' "$out" | tail -n 4)")</code> Change <b>ADMIN_USERNAME</b> or <b>ADMIN_PASSWORD</b> and redeploy: the install starts over."
+	fi
+	echo "$want" >$data/railway/updated
+	remember_password
+	log "installed; sign in as $ADMIN_USERNAME with ADMIN_PASSWORD"
+else
+	if [ "$have" != "$want" ]; then
+		old=${have%% *}
+		if [ -n "$old" ] && [ "$old" != "$MEDIAWIKI_VERSION" ] && [ "$(printf '%s\n%s\n' "$old" "$MEDIAWIKI_VERSION" | sort -V | tail -n 1)" = "$old" ]; then
+			notice "This MediaWiki is older than its database" "The database was last used by version $(esc "$old") and this image is $MEDIAWIKI_VERSION. Deploy an image of version $(esc "$old") or newer."
+		fi
+		[ -n "$page" ] || placeholder "Updating the database" "This page reloads itself.$reload"
+		log "updating the database for MediaWiki $MEDIAWIKI_VERSION and its extensions"
+		if ! out=$(mw update --quick); then
+			printf '%s\n' "$out" | tail -n 30
+			notice "The database could not be updated" "<code>$(esc "$(printf '%s' "$out" | grep -v '^$' | tail -n 4)")</code> Go back to the image or settings you had before, or fix the cause and redeploy."
+		fi
+		echo "$want" >$data/railway/updated
+	fi
+	# A new ADMIN_PASSWORD resets the account. Without the volume's record there is no telling
+	# whether the variable changed, and then the account is left alone.
+	if [ ! -s "$applied" ]; then
+		remember_password
+	elif ! PASSWORD=$ADMIN_PASSWORD as_www php -r 'exit(password_verify(hash("sha256",getenv("PASSWORD")),trim(file_get_contents($argv[1])))?0:1);' "$applied"; then
+		if out=$(mw createAndPromote --force --sysop --bureaucrat --interface-admin "$ADMIN_USERNAME" "$ADMIN_PASSWORD"); then
+			remember_password
+			mw invalidateUserSessions --user "$ADMIN_USERNAME" >/dev/null
+			log "ADMIN_PASSWORD changed: the account $ADMIN_USERNAME has the new password"
+		else
+			log "ADMIN_PASSWORD was not applied: $(printf '%s' "$out" | tail -n 2)"
+		fi
+	fi
+fi
+unset ADMIN_PASSWORD
+
+# Interface texts are prepared here, so the first visitor doesn't wait for them.
+mw rebuildLocalisationCache --no-progress --lang "$([ "$WIKI_LANGUAGE" = en ] && echo en || echo "en,$WIKI_LANGUAGE")" | grep -iv '^$' | tail -n 1
+
+workers=$(((mem - 150) / 55))
+workers=${APACHE_WORKERS:-$((workers < 4 ? 4 : workers > 40 ? 40 : workers))}
+[[ $workers =~ ^[1-9][0-9]*$ ]] || workers=6
+printf 'ServerLimit %s\nMaxRequestWorkers %s\nStartServers 2\nMinSpareServers 1\nMaxSpareServers 4\nMaxConnectionsPerChild 500\n' \
+	"$workers" "$workers" >/etc/apache2/conf-enabled/zz-workers.conf
+
+stop_page
+child=
+queue=
+stop() {
+	[ -n "$queue" ] && kill "$queue" 2>/dev/null
+	[ -n "$child" ] && kill -WINCH "$child" 2>/dev/null && wait "$child"
+	exit 0
+}
+trap stop TERM INT
+apache2-foreground &
+child=$!
+
+# The health check passes only once MediaWiki has really shown its sign-in form.
+for try in $(seq 1 10); do
+	sleep 1
+	body=$(curl -s -m 60 -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$PORT/index.php?title=Special:UserLogin&useskin=vector-2022")
+	[[ $body == *wpLoginToken* ]] && break
+	body=
+done
+if [ -z "$body" ]; then
+	kill "$child"
+	wait "$child"
+	notice "MediaWiki started, but its pages fail" "The deploy log has the reason. If you have changed <b>EXTRA_LOCAL_SETTINGS</b> or added an extension, undo that first, then redeploy."
+fi
+: >/run/railway/ready
+log "MediaWiki $MEDIAWIKI_VERSION is up at $WIKI_URL with $workers Apache workers ($mem MB), $([ "${PUBLIC_READ,,}" = true ] && echo "readable by anyone" || echo "private")"
+
+# MediaWiki's job queue: links, notifications, email. Looking for work is one small query.
+(
+	while :; do
+		sleep 10
+		n=$(db jobs) || continue
+		[ "$n" -gt 0 ] 2>/dev/null || continue
+		out=$(mw runJobs --maxtime 300 --memory-limit 200M) || log "the job queue reported a failure: $(printf '%s' "$out" | tail -n 3)"
+		grep -q ' error=' <<<"$out" && log "a job failed: $(grep -m1 ' error=' <<<"$out")"
+	done
+) &
+queue=$!
+
+wait "$child"
+log "Apache stopped"
+exit 1

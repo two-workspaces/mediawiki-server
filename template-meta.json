@@ -1,0 +1,7 @@
+{
+  "name": "MediaWiki",
+  "short_name": "MediaWiki Server",
+  "description": "Wiki software for teams and communities, private until you open it",
+  "category": "CMS",
+  "image": "https://raw.githubusercontent.com/two-workspaces/mediawiki-server/main/icon.svg"
+}
