@@ -101,6 +101,7 @@ wfLoadExtensions([
     'Thanks', 'VisualEditor', 'WikiEditor',
 ]);
 $wgDefaultUserOptions['visualeditor-enable'] = 1;
+$wgVisualEditorShowBetaWelcome = false; // it says "Anyone can edit", which isn't so here
 $wgPFEnableStringFunctions = true;
 $wgScribuntoDefaultEngine = 'luasandbox';
 // Two-factor secrets are encrypted with a key made from SECRET_KEY.
