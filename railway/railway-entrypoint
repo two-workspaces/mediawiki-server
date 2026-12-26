@@ -222,7 +222,7 @@ fi
 unset ADMIN_PASSWORD
 
 # Interface texts are prepared here, so the first visitor doesn't wait for them.
-mw rebuildLocalisationCache --no-progress --lang "$([ "$WIKI_LANGUAGE" = en ] && echo en || echo "en,$WIKI_LANGUAGE")" | grep -iv '^$' | tail -n 1
+mw rebuildLocalisationCache --no-progress --lang "$([ "$WIKI_LANGUAGE" = en ] && echo en || echo "en,$WIKI_LANGUAGE")" | grep -i 'error\|exception'
 
 workers=$(((mem - 150) / 55))
 workers=${APACHE_WORKERS:-$((workers < 4 ? 4 : workers > 40 ? 40 : workers))}

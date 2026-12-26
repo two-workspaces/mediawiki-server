@@ -1,0 +1,196 @@
+{
+  "buckets": {},
+  "services": {
+    "1a2ced06-6328-429e-9bbb-dd41b417d505": {
+      "icon": "https://raw.githubusercontent.com/two-workspaces/mediawiki-server/main/icon.svg",
+      "name": "MediaWiki",
+      "build": {},
+      "source": {
+        "image": "ghcr.io/two-workspaces/mediawiki-server:e90c3de"
+      },
+      "deploy": {
+        "startCommand": null,
+        "healthcheckPath": "/health.php",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/data"
+      },
+      "volumeMounts": {
+        "8010da08-4773-4e2b-92e3-3cf5c1bf1522": {
+          "mountPath": "/data"
+        }
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:80": {
+            "port": 80
+          }
+        },
+        "tcpProxies": {}
+      },
+      "variables": {
+        "WIKI_NAME": {
+          "defaultValue": "Team Wiki",
+          "description": "Name shown on every page. You can change it at any time.",
+          "isOptional": false
+        },
+        "WIKI_LANGUAGE": {
+          "defaultValue": "en",
+          "description": "Language of the wiki, as a code such as de, fr or pt-br. Choose it before the first deploy: page and namespace names depend on it.",
+          "isOptional": false
+        },
+        "PUBLIC_READ": {
+          "defaultValue": "false",
+          "description": "false: only people with an account can read anything. true: anyone can read. Editing always needs an account.",
+          "isOptional": false
+        },
+        "WIKI_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Address of the wiki, used in links. After adding a custom domain, set it here, such as https://wiki.example.com.",
+          "isOptional": false
+        },
+        "ADMIN_USERNAME": {
+          "defaultValue": "Admin",
+          "description": "Name of the first administrator, starting with a capital letter.",
+          "isOptional": false
+        },
+        "ADMIN_PASSWORD": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated password of the administrator (12 characters or more). Changing it here and redeploying resets a lost password.",
+          "isOptional": false
+        },
+        "SECRET_KEY": {
+          "defaultValue": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated key that protects sign-ins and two-factor secrets. Don't change it.",
+          "isOptional": false
+        },
+        "EXTRA_LOCAL_SETTINGS": {
+          "defaultValue": "",
+          "description": "Optional lines for LocalSettings.php, read after the template's own, such as $wgLocaltimezone = \"Europe/Paris\";",
+          "isOptional": true
+        },
+        "SMTP_HOST": {
+          "defaultValue": "",
+          "description": "Optional mail server for notifications and password resets. Railway allows SMTP on the Pro plan and up.",
+          "isOptional": true
+        },
+        "SMTP_PORT": {
+          "defaultValue": "587",
+          "description": "Port of the mail server: 587, or 465 for TLS from the start.",
+          "isOptional": true
+        },
+        "SMTP_USER": {
+          "defaultValue": "",
+          "description": "User name for the mail server.",
+          "isOptional": true
+        },
+        "SMTP_PASSWORD": {
+          "defaultValue": "",
+          "description": "Password for the mail server.",
+          "isOptional": true
+        },
+        "SMTP_FROM": {
+          "defaultValue": "",
+          "description": "Address that email from the wiki comes from, such as wiki@example.com.",
+          "isOptional": true
+        },
+        "DATABASE_HOST": {
+          "defaultValue": "${{MariaDB.RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "MariaDB on the private network; leave as is.",
+          "isOptional": false
+        },
+        "DATABASE_NAME": {
+          "defaultValue": "${{MariaDB.MARIADB_DATABASE}}",
+          "description": "Database name from MariaDB; leave as is.",
+          "isOptional": false
+        },
+        "DATABASE_USER": {
+          "defaultValue": "${{MariaDB.MARIADB_USER}}",
+          "description": "Database user from MariaDB; leave as is.",
+          "isOptional": false
+        },
+        "DATABASE_PASSWORD": {
+          "defaultValue": "${{MariaDB.MARIADB_PASSWORD}}",
+          "description": "Database password from MariaDB; leave as is.",
+          "isOptional": false
+        },
+        "PORT": {
+          "defaultValue": "80",
+          "description": "Port Apache listens on; the public domain uses it. Leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": {
+          "defaultValue": "600",
+          "description": "Time for the first start to wait for MariaDB and install.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "30",
+          "description": "Time to finish open requests before a redeploy.",
+          "isOptional": false
+        }
+      }
+    },
+    "1a9d6e04-259d-4d4f-b278-2f9b1892fb50": {
+      "icon": "https://raw.githubusercontent.com/docker-library/docs/master/mariadb/logo.png",
+      "name": "MariaDB",
+      "build": {},
+      "source": {
+        "image": "mariadb:11.8.10"
+      },
+      "deploy": {
+        "startCommand": "docker-entrypoint.sh mariadbd --datadir=/var/lib/mysql/data --innodb-buffer-pool-size=128M --max-connections=100 --key-buffer-size=8M --performance-schema=OFF --innodb-snapshot-isolation=OFF",
+        "healthcheckPath": null,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/var/lib/mysql"
+      },
+      "volumeMounts": {
+        "9bff8c2a-25e4-47b3-a84b-64373b7f1266": {
+          "mountPath": "/var/lib/mysql"
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      },
+      "variables": {
+        "MARIADB_DATABASE": {
+          "defaultValue": "mediawiki",
+          "description": "Database name; leave as is.",
+          "isOptional": false
+        },
+        "MARIADB_USER": {
+          "defaultValue": "mediawiki",
+          "description": "Database user for MediaWiki; leave as is.",
+          "isOptional": false
+        },
+        "MARIADB_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database password. Set when the volume is empty; changing it here later doesn't change the database.",
+          "isOptional": false
+        },
+        "MARIADB_ROOT_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database administrator password.",
+          "isOptional": false
+        },
+        "MARIADB_ROOT_HOST": {
+          "defaultValue": "localhost",
+          "description": "The database administrator can sign in only from inside this service.",
+          "isOptional": false
+        },
+        "MARIADB_AUTO_UPGRADE": {
+          "defaultValue": "1",
+          "description": "Upgrades the system tables after a MariaDB version change.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Time for MariaDB to shut down cleanly.",
+          "isOptional": false
+        }
+      }
+    }
+  }
+}
