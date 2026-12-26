@@ -242,10 +242,18 @@ trap stop TERM INT
 apache2-foreground &
 child=$!
 
-# The health check passes only once MediaWiki has really shown its sign-in form.
+# The health check passes only once MediaWiki has really shown its sign-in form. In other
+# languages that page redirects to its own name, which is followed here without leaving the
+# container.
 for try in $(seq 1 10); do
 	sleep 1
-	body=$(curl -s -m 60 -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$PORT/index.php?title=Special:UserLogin&useskin=vector-2022")
+	path='/index.php?title=Special:UserLogin'
+	for hop in 1 2 3; do
+		body=$(curl -s -m 60 -H 'X-Forwarded-Proto: https' -w '\n%{redirect_url}' "http://127.0.0.1:$PORT$path")
+		next=${body##*$'\n'}
+		[[ $next == http* ]] || break
+		path=/${next#*://*/}
+	done
 	[[ $body == *wpLoginToken* ]] && break
 	body=
 done
